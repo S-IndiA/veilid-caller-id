@@ -1,4 +1,4 @@
-name: Build & Release VeilID PWA
+name: Build & Release VeilID (PWA, Windows, Android)
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build-web:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,8 +24,64 @@ jobs:
         run: |
           cd dist
           zip -r ../veilid-pwa-dist.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-pwa
+          path: veilid-pwa-dist.zip
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run electron:build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-app
+          path: release/*.exe
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - run: npm ci
+      - run: npm run cap:sync
+      - name: Build Android Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  publish-release:
+    needs: [build-web, build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Rename Android APK
+        run: mv artifacts/android-apk/app-debug.apk artifacts/veilid-android-debug.apk
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: veilid-pwa-dist.zip
+          files: |
+            artifacts/web-pwa/veilid-pwa-dist.zip
+            artifacts/windows-app/*.exe
+            artifacts/veilid-android-debug.apk
           generate_release_notes: true

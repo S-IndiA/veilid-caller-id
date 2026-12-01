@@ -1,10 +1,25 @@
-export const APP_VERSION = '1.0.0';
+import { Capacitor } from '@capacitor/core';
+
+export const APP_VERSION = '1.1.0';
 export const DEFAULT_GITHUB_REPO = 'S-IndiA/veilid-caller-id';
+
+export type AppPlatform = 'windows' | 'android' | 'web';
+
+export function detectAppPlatform(): AppPlatform {
+  if (typeof window !== 'undefined' && window.veilidPlatform?.isDesktop) {
+    return 'windows';
+  }
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    return 'android';
+  }
+  return 'web';
+}
 
 export interface ReleaseUpdateInfo {
   currentVersion: string;
   latestVersion: string;
   hasUpdate: boolean;
+  platform: AppPlatform;
   releaseUrl: string;
   downloadUrl: string | null;
   releaseNotes: string;
@@ -28,14 +43,16 @@ export function compareSemver(a: string, b: string): number {
 }
 
 /**
- * Checks the public GitHub Releases API for a newer version of VeilID.
- * Sends ZERO user details, cookies, or tracking headers.
+ * Checks the public GitHub Releases API for a newer version of VeilID
+ * and selects the matching installer/package for Windows (.exe), Android (.apk),
+ * or Web PWA (.zip). Sends ZERO user details, cookies, or tracking headers.
  */
 export async function checkGitHubReleaseUpdate(
   repo = DEFAULT_GITHUB_REPO
 ): Promise<ReleaseUpdateInfo> {
   const cleanRepo = repo.trim() || DEFAULT_GITHUB_REPO;
   const endpoint = `https://api.github.com/repos/${cleanRepo}/releases/latest`;
+  const platform = detectAppPlatform();
 
   const response = await fetch(endpoint, {
     method: 'GET',
@@ -63,17 +80,22 @@ export async function checkGitHubReleaseUpdate(
 
   const latestVersion = (data.tag_name || APP_VERSION).replace(/^v/i, '');
   const hasUpdate = compareSemver(latestVersion, APP_VERSION) > 0;
-  const zipAsset = data.assets?.find((a) =>
-    a.name?.toLowerCase().endsWith('.zip')
-  );
+
+  const assets = data.assets ?? [];
+  const preferredExt =
+    platform === 'windows' ? '.exe' : platform === 'android' ? '.apk' : '.zip';
+  const matchedAsset =
+    assets.find((a) => a.name?.toLowerCase().endsWith(preferredExt)) ??
+    assets.find((a) => a.name?.toLowerCase().endsWith('.zip'));
 
   return {
     currentVersion: APP_VERSION,
     latestVersion,
     hasUpdate,
+    platform,
     releaseUrl:
       data.html_url || `https://github.com/${cleanRepo}/releases`,
-    downloadUrl: zipAsset?.browser_download_url ?? data.html_url ?? null,
+    downloadUrl: matchedAsset?.browser_download_url ?? data.html_url ?? null,
     releaseNotes: data.body?.trim() || 'No release notes provided.',
     publishedAt: data.published_at || new Date().toISOString(),
   };
